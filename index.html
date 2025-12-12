@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Indonesia Flood Monitor</title>
+    <title>Indonesia Live Disaster Monitor</title>
     
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     
@@ -21,32 +21,54 @@
             padding: 15px;
             border-radius: 8px;
             box-shadow: 0 0 10px rgba(0,0,0,0.2);
-            max-width: 300px;
+            min-width: 250px;
         }
-        .status-dot {
-            height: 10px;
-            width: 10px;
-            background-color: #bbb;
-            border-radius: 50%;
+        
+        /* Legend Box */
+        .legend {
+            position: absolute;
+            bottom: 30px;
+            left: 10px;
+            z-index: 1000;
+            background: white;
+            padding: 10px;
+            border-radius: 8px;
+            box-shadow: 0 0 10px rgba(0,0,0,0.2);
+            font-size: 14px;
+        }
+        .legend i {
+            width: 12px;
+            height: 12px;
             display: inline-block;
             margin-right: 5px;
+            border-radius: 50%;
         }
-        .online { background-color: #4CAF50; } /* Green */
-        .offline { background-color: #F44336; } /* Red */
+
+        .status-item { margin-bottom: 5px; font-size: 0.9em; }
+        .status-ok { color: green; font-weight: bold; }
+        .status-fail { color: red; font-weight: bold; }
+        .status-loading { color: orange; font-weight: bold; }
+
     </style>
 </head>
 <body>
 
     <div class="info-box">
-        <h3>Flood Monitor 🇮🇩</h3>
-        <p>Data Source: <strong>PetaBencana.id</strong></p>
-        <div>
-            <span id="status-dot" class="status-dot"></span>
-            <span id="status-text">Connecting...</span>
+        <h3>🇮🇩 Disaster Monitor</h3>
+        <div class="status-item">
+            Floods (PetaBencana): <span id="flood-status" class="status-loading">Loading...</span>
         </div>
-        <p style="font-size: 0.8em; color: #666; margin-top: 10px;">
-            *If no floods are currently active, this map may show simulated data for demonstration.
+        <div class="status-item">
+            Earthquakes (BMKG): <span id="quake-status" class="status-loading">Loading...</span>
+        </div>
+        <p style="font-size: 0.75em; color: #666; margin-top: 10px;">
+            *Showing only real-time data. Map may be empty if no active reports exist.
         </p>
+    </div>
+
+    <div class="legend">
+        <div><i style="background: #007bff; border: 1px solid #000;"></i> Flood Report</div>
+        <div style="margin-top:5px;"><i style="background: #ff4500; border: 1px solid #000;"></i> Earthquake (Recent)</div>
     </div>
 
     <div id="map"></div>
@@ -54,109 +76,110 @@
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 
     <script>
-        // 1. Initialize the Map
-        // Centered on Indonesia (roughly)
-        var map = L.map('map').setView([-2.5489, 118.0149], 5);
+        // --- 1. SETUP MAP ---
+        var map = L.map('map').setView([-2.5489, 118.0149], 5); // Center on Indonesia
 
-        // 2. Add a Tile Layer (The visual map background)
         L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
             attribution: '&copy; OpenStreetMap contributors'
         }).addTo(map);
 
-        // 3. Define the Real-time API Endpoint
-        // PetaBencana returns GeoJSON. We usually need to specify a region (e.g., ?city=jkt) 
-        // or query the global endpoint. For this demo, we'll try Jakarta as a default.
-        const API_URL = 'https://data.petabencana.id/floods?city=bdg&format=geojson';
-
-        // 4. Function to Fetch Data
+        // --- 2. FETCH FLOOD DATA (PetaBencana) ---
         async function fetchFloodData() {
-            const statusText = document.getElementById('status-text');
-            const statusDot = document.getElementById('status-dot');
+            const statusLabel = document.getElementById('flood-status');
+            // Using the global endpoint to find any flood in Indonesia
+            // Note: PetaBencana sometimes requires specific cities, but 'id' (Indonesia) generally works for aggregate
+            const url = 'https://data.petabencana.id/floods?format=geojson'; 
 
             try {
-                const response = await fetch(API_URL);
+                const response = await fetch(url);
                 const data = await response.json();
 
-                // Check if the API actually returned features (floods)
-                if (data.result && data.result.features && data.result.features.length > 0) {
-                    renderFloods(data.result);
-                    statusText.innerText = "Live Data Active";
-                    statusDot.className = "status-dot online";
+                if (data.result && data.result.features) {
+                    L.geoJSON(data.result, {
+                        pointToLayer: function (feature, latlng) {
+                            return L.circleMarker(latlng, {
+                                radius: 8,
+                                fillColor: "#007bff", // Blue for water
+                                color: "#000",
+                                weight: 1,
+                                opacity: 1,
+                                fillOpacity: 0.8
+                            });
+                        },
+                        onEachFeature: function (feature, layer) {
+                            let props = feature.properties || {};
+                            let content = `<strong>🌊 Flood Report</strong><br>
+                                           ${props.text || props.title || 'No details'}<br>
+                                           <small>${props.created_at || ''}</small>`;
+                            layer.bindPopup(content);
+                        }
+                    }).addTo(map);
+                    
+                    statusLabel.innerText = "Active";
+                    statusLabel.className = "status-ok";
                 } else {
-                    // FALLBACK: If no floods exist right now, load Dummy Data so your professor sees something.
-                    console.log("No live floods found. Loading demo data...");
-                    loadDemoData();
-                    statusText.innerText = "Demo Mode (No live floods)";
-                    statusDot.className = "status-dot offline";
+                    statusLabel.innerText = "No Reports";
+                    statusLabel.className = "status-ok";
                 }
             } catch (error) {
-                console.error("Error fetching data:", error);
-                loadDemoData();
-                statusText.innerText = "Error (Using Demo Data)";
-                statusDot.className = "status-dot offline";
+                console.error("Flood API Error:", error);
+                statusLabel.innerText = "Error";
+                statusLabel.className = "status-fail";
             }
         }
 
-        // 5. Function to Render GeoJSON on Map
-        function renderFloods(geoJsonData) {
-            L.geoJSON(geoJsonData, {
-                // Style for Polygons (Areas)
-                style: function (feature) {
-                    return {
-                        color: "#ff0000", // Red outline
-                        weight: 2,
-                        opacity: 1,
-                        fillOpacity: 0.5
-                    };
-                },
-                // Style for Points (Reports)
-                pointToLayer: function (feature, latlng) {
-                    return L.circleMarker(latlng, {
-                        radius: 8,
-                        fillColor: "#ff7800",
+        // --- 3. FETCH EARTHQUAKE DATA (BMKG) ---
+        async function fetchQuakeData() {
+            const statusLabel = document.getElementById('quake-status');
+            
+            // BMKG URL for 15 most recent felt earthquakes
+            // We prepend 'https://corsproxy.io/?' to bypass browser security restrictions (CORS)
+            const url = 'https://corsproxy.io/?' + encodeURIComponent('https://data.bmkg.go.id/DataMKG/TEWS/gempadirasakan.json');
+
+            try {
+                const response = await fetch(url);
+                const data = await response.json();
+                const quakes = data.Infogempa.gempa; // BMKG structure
+
+                quakes.forEach(q => {
+                    // BMKG Coordinates are string "Lat,Long" -> need to split
+                    const coords = q.Coordinates.split(',');
+                    const lat = parseFloat(coords[0]);
+                    const lng = parseFloat(coords[1]);
+
+                    // Add Marker
+                    const circle = L.circleMarker([lat, lng], {
+                        radius: 10 + (parseFloat(q.Magnitude) * 1.5), // Size based on magnitude
+                        fillColor: "#ff4500", // Orange-Red
                         color: "#000",
                         weight: 1,
                         opacity: 1,
-                        fillOpacity: 0.8
-                    });
-                },
-                // Add Popups
-                onEachFeature: function (feature, layer) {
-                    if (feature.properties) {
-                        let popupContent = "<strong>Flood Report</strong><br>";
-                        // Add available properties safely
-                        if(feature.properties.title) popupContent += feature.properties.title + "<br>";
-                        if(feature.properties.text) popupContent += feature.properties.text + "<br>";
-                        if(feature.properties.created_at) popupContent += "<small>" + feature.properties.created_at + "</small>";
-                        
-                        layer.bindPopup(popupContent);
-                    }
-                }
-            }).addTo(map);
+                        fillOpacity: 0.7
+                    }).addTo(map);
+
+                    // Add Popup
+                    circle.bindPopup(`
+                        <strong>🌋 Earthquake (BMKG)</strong><br>
+                        Magnitude: ${q.Magnitude} SR<br>
+                        Depth: ${q.Kedalaman}<br>
+                        Location: ${q.Wilayah}<br>
+                        <small>${q.Tanggal} - ${q.Jam}</small>
+                    `);
+                });
+
+                statusLabel.innerText = "Active";
+                statusLabel.className = "status-ok";
+
+            } catch (error) {
+                console.error("BMKG API Error:", error);
+                statusLabel.innerText = "Error/CORS";
+                statusLabel.className = "status-fail";
+            }
         }
 
-        // 6. Demo Data Generator (To ensure your assignment never looks "broken")
-        function loadDemoData() {
-            const mockData = {
-                "type": "FeatureCollection",
-                "features": [
-                    {
-                        "type": "Feature",
-                        "properties": { "title": "Demo Flood A", "text": "High water level reported (Simulated)", "created_at": "Just now" },
-                        "geometry": { "type": "Point", "coordinates": [106.8456, -6.2088] } // Jakarta
-                    },
-                    {
-                        "type": "Feature",
-                        "properties": { "title": "Demo Flood B", "text": "River overflow (Simulated)", "created_at": "1 hour ago" },
-                        "geometry": { "type": "Point", "coordinates": [110.3695, -7.7956] } // Yogyakarta
-                    }
-                ]
-            };
-            renderFloods(mockData);
-        }
-
-        // Run the fetch
+        // --- 4. RUN ---
         fetchFloodData();
+        fetchQuakeData();
 
     </script>
 </body>
