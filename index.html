@@ -128,51 +128,56 @@
             }
         }
 
-        // --- 3. FETCH EARTHQUAKE DATA (BMKG) ---
+        // --- 3. FETCH EARTHQUAKE DATA (USGS) ---
         async function fetchQuakeData() {
             const statusLabel = document.getElementById('quake-status');
             
-            // BMKG URL for 15 most recent felt earthquakes
-            // We prepend 'https://corsproxy.io/?' to bypass browser security restrictions (CORS)
-            const url = 'https://corsproxy.io/?' + encodeURIComponent('https://data.bmkg.go.id/DataMKG/TEWS/gempadirasakan.json');
+            // USGS API with a "Bounding Box" for Indonesia
+            // minlat/maxlat/minlon/maxlon covers the Indonesian archipelago
+            // limit=15 gets the latest 15 events
+            const url = 'https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&minlatitude=-11&maxlatitude=6&minlongitude=95&maxlongitude=141&limit=15&orderby=time';
 
             try {
                 const response = await fetch(url);
                 const data = await response.json();
-                const quakes = data.Infogempa.gempa; // BMKG structure
+                const quakes = data.features; // USGS returns an array of features
 
                 quakes.forEach(q => {
-                    // BMKG Coordinates are string "Lat,Long" -> need to split
-                    const coords = q.Coordinates.split(',');
-                    const lat = parseFloat(coords[0]);
-                    const lng = parseFloat(coords[1]);
+                    // USGS gives [Longitude, Latitude, Depth]
+                    const coords = q.geometry.coordinates;
+                    const lng = coords[0];
+                    const lat = coords[1];
+                    const mag = q.properties.mag;
 
-                    // Add Marker
-                    const circle = L.circleMarker([lat, lng], {
-                        radius: 10 + (parseFloat(q.Magnitude) * 1.5), // Size based on magnitude
-                        fillColor: "#ff4500", // Orange-Red
-                        color: "#000",
-                        weight: 1,
-                        opacity: 1,
-                        fillOpacity: 0.7
-                    }).addTo(map);
+                    // Only show if magnitude is greater than 0 (sometimes they log micros)
+                    if (mag > 0) {
+                        const circle = L.circleMarker([lat, lng], {
+                            radius: mag * 2, // Scale radius by magnitude
+                            fillColor: "#ff4500", 
+                            color: "#000",
+                            weight: 1,
+                            opacity: 1,
+                            fillOpacity: 0.7
+                        }).addTo(map);
 
-                    // Add Popup
-                    circle.bindPopup(`
-                        <strong>🌋 Earthquake (BMKG)</strong><br>
-                        Magnitude: ${q.Magnitude} SR<br>
-                        Depth: ${q.Kedalaman}<br>
-                        Location: ${q.Wilayah}<br>
-                        <small>${q.Tanggal} - ${q.Jam}</small>
-                    `);
+                        // Convert timestamp to readable date
+                        const dateDate = new Date(q.properties.time);
+                        
+                        circle.bindPopup(`
+                            <strong>🌋 Earthquake (USGS)</strong><br>
+                            Magnitude: ${mag.toFixed(1)}<br>
+                            Location: ${q.properties.place}<br>
+                            <small>${dateDate.toLocaleString()}</small>
+                        `);
+                    }
                 });
 
                 statusLabel.innerText = "Active";
                 statusLabel.className = "status-ok";
 
             } catch (error) {
-                console.error("BMKG API Error:", error);
-                statusLabel.innerText = "Error/CORS";
+                console.error("USGS API Error:", error);
+                statusLabel.innerText = "Error";
                 statusLabel.className = "status-fail";
             }
         }
